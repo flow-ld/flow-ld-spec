@@ -60,6 +60,7 @@ their history, at version 0.3.
 
 ## License
 
-GPL-2.0 for now, as in the repository they come from (see
-[`LICENSE`](LICENSE)). A change to CC BY 4.0 for the specification text and
-MIT for the suite is under consideration.
+- The specification text and the rest of the documentation: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (see [`LICENSE`](LICENSE)).
+- The code and test material (`tests/` and `site/`): MIT (see [`LICENSE-MIT`](LICENSE-MIT)).
+
+Versions up to 0.3.0 were published under GPL-2.0.
