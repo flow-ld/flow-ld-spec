@@ -4,6 +4,11 @@ name: pages
 #   /latest/     SPEC.md of the main branch
 #   /X.Y/        SPEC.md of the latest vX.Y.* tag
 #   /            redirects to /latest/
+#
+# The site is always built and deployed from main: the github-pages
+# environment only accepts deployments from the default branch, and the build
+# renders every tagged version from the git history anyway. A tag push only
+# re-runs this workflow on main.
 
 on:
   push:
@@ -21,7 +26,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  redeploy-from-main:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Run this workflow on main
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
