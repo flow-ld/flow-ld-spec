@@ -1,0 +1,10 @@
+{
+  "name": "spec",
+  "version": "0.3.0",
+  "description": "Flow-LD specification and conformance suite",
+  "main": null,
+  "bin": {
+    "flow-ld-conformance": "tests/run.sh"
+  },
+  "dependencies": {}
+}

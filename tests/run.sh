@@ -5,7 +5,7 @@
 #   pattern   only run the cases whose name contains it
 #
 # Environment:
-#   FLOW_LD   the command to test (default: ../bin/flow-ld)
+#   FLOW_LD   the engine command to test (default: flow-ld, from PATH)
 #
 # Each case runs `flow-ld --envelope [options] (--flow FLOW | FLOW_FILE)` in
 # a copy of this directory and checks the final envelope. In the envelope, the absolute
@@ -31,18 +31,31 @@
 #   max_seconds   (optional) the run must take at most this many seconds
 #                 (whole seconds, as measured by date +%s)
 
-cd "$(dirname "$0")" || exit 1
-FLOW_LD=${FLOW_LD:-$(pwd)/../bin/flow-ld}
-rm -rf out && mkdir out || exit 1
+# this script may be run through symbolic links (e.g. jqpm's jq_modules/.bin)
+SELF=$0
+while [ -L "$SELF" ]; do
+    LINK=$(readlink "$SELF") || exit 1
+    case "$LINK" in
+        /*) SELF=$LINK ;;
+        *) SELF=$(dirname "$SELF")/$LINK ;;
+    esac
+done
+cd "$(dirname "$SELF")" || exit 1
+FLOW_LD=${FLOW_LD:-flow-ld}
+command -v "$FLOW_LD" >/dev/null 2>&1 || {
+    echo "Error: engine not found: $FLOW_LD (set FLOW_LD to the engine command)" >&2
+    exit 1
+}
 
 PATTERN=$1
 TMP=$(mktemp -d) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
-# the cases run in a copy of this directory, so that nothing outside it (like
-# the engine's ../lib, which jq would find from here) can affect them
+# the cases run in a copy of this directory, so that nothing outside it can
+# affect them, and so that the files they write (in out/) stay out of it
 mkdir "$TMP/tests" && cp -R . "$TMP/tests" || exit 1
 cd "$TMP/tests" || exit 1
+rm -rf out && mkdir out || exit 1
 TESTS=$(pwd)
 
 COUNT=$(jq length cases.json) || exit 1
