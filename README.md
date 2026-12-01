@@ -63,4 +63,4 @@ their history, at version 0.3.
 - The specification text and the rest of the documentation: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (see [`LICENSE`](LICENSE)).
 - The code and test material (`tests/` and `site/`): MIT (see [`LICENSE-MIT`](LICENSE-MIT)).
 
-Versions up to 0.3.0 were published under GPL-2.0.
+Releases up to v0.3.0 were published under GPL-2.0.
