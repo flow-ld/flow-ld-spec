@@ -2217,14 +2217,14 @@
             1
           ]
         },
-        "lib": [
+        "context": [
           1
         ]
       }
     }
   },
   {
-    "name": "jq-big-named-input-via-library",
+    "name": "jq-big-named-input-via-context",
     "flow": {
       "type": "Let",
       "assign": {
@@ -2324,27 +2324,23 @@
     }
   },
   {
-    "name": "jq-resolve-file-relative-to-filter",
+    "name": "jq-context-base-of-filter-file",
     "flow": {
       "type": "Jq",
-      "filter_ref": "filters/resolve.jq"
+      "filter_ref": "filters/context-base.jq"
     },
     "expect": {
-      "result": [
-        "<tests>/filters/x.csv",
-        "<tests>/data/y",
-        "/tmp/q"
-      ]
+      "result": "<tests>/filters"
     }
   },
   {
-    "name": "jq-resolve-file-in-code-relative-to-base",
+    "name": "jq-context-base-in-code",
     "flow": {
       "type": "Jq",
-      "filter_code": "import \"flow-ld\" as fl; fl::resolve_file(\"x\")"
+      "filter_code": "$ARGS.named.__flow_ld[0].base"
     },
     "expect": {
-      "result": "<tests>/x"
+      "result": "<tests>"
     }
   },
   {
@@ -2395,18 +2391,6 @@
     "expect": {
       "result": "HI!"
     }
-  },
-  {
-    "name": "jq-constructors",
-    "flow": {
-      "type": "Jq",
-      "filter_ref": "filters/constructors.jq"
-    },
-    "options": [
-      "--named",
-      "x=1"
-    ],
-    "expect_jq": ".result | length == 25 and (map(.type) | index(\"Exec\") != null) and .[17].location == \"<tests>/filters/x.json\""
   },
   {
     "name": "exec-flow-ref",

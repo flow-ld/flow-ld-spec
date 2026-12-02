@@ -1,6 +1,6 @@
 {
-  "name": "spec",
-  "version": "0.3.0",
+  "name": "flow-ld-spec",
+  "version": "0.4.0",
   "description": "Flow-LD specification and conformance suite",
   "main": null,
   "bin": {

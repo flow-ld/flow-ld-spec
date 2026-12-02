@@ -1,2 +1,1 @@
-import "flow-ld" as fl;
-{var: $x, args: ($ARGS.named | del(.__flow_ld)), lib: fl::named_input("x")}
+{var: $x, args: ($ARGS.named | del(.__flow_ld)), context: $ARGS.named.__flow_ld[0].named.x}

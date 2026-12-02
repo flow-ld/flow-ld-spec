@@ -1,2 +1,1 @@
-import "flow-ld" as fl;
-{length: (fl::named_input("big") | length), bound: ($ARGS.named | has("big"))}
+{length: ($ARGS.named.__flow_ld[0].named.big | length), bound: ($ARGS.named | has("big"))}

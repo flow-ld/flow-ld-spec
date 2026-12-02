@@ -1,3 +1,7 @@
-# builds a flow with the library's constructors; its paths are made absolute
-import "flow-ld" as fl;
-fl::cascade([fl::fetch("../data/d.json"), fl::jq_ref("./get-x.jq"), fl::jq_code(". * 10")])
+# builds a flow whose paths are made absolute from the context's base
+$ARGS.named.__flow_ld[0].base as $base |
+{type: "Cascade", subflows: [
+  {type: "Fetch", location: "\($base)/../data/d.json"},
+  {type: "Jq", filter_ref: "\($base)/get-x.jq"},
+  {type: "Jq", filter_code: ". * 10"}
+]}
