@@ -1,6 +1,6 @@
 # Flow-LD specification
 
-*Draft, version 0.3.*
+*Draft, version 0.4.*
 
 **Flow-LD** is a way of writing programs as **flows**: JSON descriptions of
 dataflow pipelines, whose building blocks run shell commands, read and write
@@ -8,11 +8,11 @@ files, evaluate [jq](https://jqlang.github.io/jq/) filters and run other
 flows, including flows computed at run time. An *engine* executes them.
 
 This document describes flows and their meaning, independently of any
-implementation. [`flow-ld/shell`](https://github.com/flow-ld/shell) is an implementation based on
+implementation. [`flow-ld-shell`](https://github.com/flow-ld/flow-ld-shell) is an implementation based on
 POSIX `sh` and jq. The test suite in [`tests/`](tests/) checks an
 implementation against this specification.
 
-Changes from earlier versions are summarized at the [end](#changes-from-version-02).
+Changes from earlier versions are summarized at the [end](#changes-from-version-03).
 Flow-LD was called **async-jq** up to version 0.2.
 
 While its version is 0.x, the specification may change incompatibly from one
@@ -170,8 +170,8 @@ according to `format`. If the command exits with a non-zero status, fails
 with a `shell` error.
 
 Named inputs are not given to the command. Its working directory is the one
-in which the engine was started; paths given to it should be absolute (see
-the library's `resolve_file`).
+in which the engine was started; paths given to it should be absolute (a
+filter can build them from the `base` of its [context](#jq-filters)).
 
 **Fetch**: `{"type": "Fetch", "location": "path", "format": O}`
 
@@ -208,19 +208,29 @@ The named inputs are available to the filter:
 - as variables: a named input `x` is `$x`, and is also in `$ARGS.named`. An
   implementation may limit the size of the values bound as variables (it
   must allow at least 100 KB per value): larger ones are not bound, and are
-  only available through `named_input`;
-- through the library function `named_input("x")`, with no size limit (see
-  [Library](#library)).
+  only available through the context;
+- through the filter's **context**, with no size limit.
+
+The **context** of the filter is `$ARGS.named.__flow_ld`: an array holding
+one object (as jq's `--slurpfile` gives it) with these fields:
+
+| Field | Value |
+|---|---|
+| `base` | the absolute path of the directory against which the filter's relative paths are resolved: the directory of the filter's file for a `filter_ref`, the base of the Jq for a `filter_code` |
+| `named` | an object holding all the named inputs, whatever their size |
+
+So `$ARGS.named.__flow_ld[0].named.x` is the named input `x`, and
+`$ARGS.named.__flow_ld[0].base` the directory against which the filter
+resolves paths. The context is meant to be read by libraries (see
+[Libraries](#libraries)) rather than directly by filters.
 
 A filter referring to a variable that is not bound fails to compile.
-`$ARGS.named` may also hold entries reserved for the engine, with names
-starting with `__`.
+`$ARGS.named` may also hold other entries reserved for the engine, with
+names starting with `__`.
 
-The search path of the filter for `import` and `include` starts with the
-directory holding the [library](#library), and may be extended by the
-engine's configuration. Paths used by the filter through the library
-(`resolve_file`) are relative to the directory of the filter's file for a
-`filter_ref`, and to the base of the Jq for a `filter_code`.
+The search path of the filter for `import` and `include` is jq's default
+search path, extended by the engine's configuration (e.g. directories given
+on its command line, or packages installed with jqpm).
 
 ### Running flows
 
@@ -238,10 +248,9 @@ flow is:
 The flow is evaluated with the named inputs of the Exec, except `flow`.
 
 Exec and Jq thus share their scope with the flow or filter they run. A flow
-computed at run time typically comes from a Jq filter, whose library
-functions resolve the paths it puts in the flow to absolute paths (see
-[Library](#library)), so that they don't depend on where the flow is
-executed.
+computed at run time typically comes from a Jq filter, which should make the
+paths it puts in the flow absolute (from the `base` of its context), so that
+they don't depend on where the flow is executed.
 
 **FunctionCall**: reserved, see [Future extensions](#future-extensions).
 
@@ -303,54 +312,18 @@ Errors are JSON values. The errors raised by the engine are objects with a
 Implementations may add fields. Errors raised with an Error flow, and those
 re-raised by a Try's handler, are whatever value they give.
 
-## Library
+## Libraries
 
-Filters can use the Flow-LD library, a jq module:
+jq libraries can make filters easier to write. They read the filter's
+[context](#jq-filters). The library maintained with this specification is
+[`flow-ld-jq`](https://github.com/flow-ld/flow-ld-jq): it resolves paths
+against the context's `base`, reads named inputs of any size, and provides
+constructors for writing flows in jq. With [jqpm](https://github.com/miguel76/jqpm)
+it is imported as:
 
 ```jq
-import "flow-ld" as fl;
+import "flow-ld/flow-ld-jq" as fl;
 ```
-
-Importing it (rather than including it) is recommended, so that the uses of
-its functions are visible as such (`fl::shell(...)`).
-
-### Paths and named inputs
-
-| Function | Result |
-|---|---|
-| `resolve_file`, `resolve_file(path)` | the absolute path of `path` (or of the input), relative to the directory of the filter's file (or the base of the Jq, for a `filter_code`) |
-| `named_input(name)` | the value of the named input `name`; an error if there is none |
-
-### Flow constructors
-
-Functions returning flows, for filters that compute flows to run with Exec.
-Their arguments are flows, values or paths; the paths they put in the flows
-are resolved with `resolve_file`, so that the flows can be executed anywhere.
-
-| Function | Flow |
-|---|---|
-| `constant(data)` | `{"type": "Constant", "data": data}` |
-| `identity` | `{"type": "Identity"}` |
-| `get(id)` | `{"type": "Get", "input_id": id}` |
-| `error(e)` | `{"type": "Error", "error": e}` |
-| `cascade(flows)` | `{"type": "Cascade", "subflows": flows}` |
-| `sequence(flows)` | `{"type": "Sequence", "subflows": flows}` |
-| `parallel(flows)`, `parallel(flows; preserve_order)` | `{"type": "Parallel", ...}` |
-| `let(assign; flow)` | `{"type": "Let", "assign": assign, "subflow": flow}` |
-| `if_then_else(c; t; e)`, `if_then(c; t)` | `{"type": "If", ...}` |
-| `switch(cases; default)`, `switch(cases)` | `{"type": "Switch", ...}`, `cases` being an array of `{when, do}` |
-| `try_catch(flow; handler)` | `{"type": "Try", ...}` |
-| `for_each(flow)`, `for_each(flow; parallel; preserve_order)` | `{"type": "ForEach", ...}` |
-| `loop(condition; flow)` | `{"type": "Loop", ...}` |
-| `shell(cmd)`, `shell(cmd; options)` | `{"type": "Shell", "cmd": cmd}`, plus the fields in `options` (`input_format`, `format`) |
-| `fetch`, `fetch(path)`, `fetch(path; options)` | `{"type": "Fetch", ...}` |
-| `make_file`, `make_file(path)`, `make_file(path; options)` | `{"type": "MakeFile", ...}` |
-| `jq_ref(path)` | `{"type": "Jq", "filter_ref": path}` |
-| `jq_code(code)` | `{"type": "Jq", "filter_code": code}` |
-| `exec`, `exec_ref(path)`, `exec_flow(flow)` | `{"type": "Exec", ...}` |
-
-(`if`, `try` and `foreach` are jq keywords, hence the names `if_then_else`,
-`try_catch` and `for_each`.)
 
 ## Running a flow
 
@@ -372,6 +345,19 @@ flow is the outcome of the run.
   the JSON values in the text), `lines`.
 - Giving named inputs to shell commands (e.g. as environment variables).
 - Filters as JSON (a JSON representation of jq programs) for Jq.
+
+## Changes from version 0.3
+
+- The **context** of a jq filter (`$ARGS.named.__flow_ld`: `base` and all the
+  named inputs) is now part of the specification, so that any library can
+  use it.
+- The library (`resolve_file`, `named_input`, the flow constructors) is no
+  longer part of the specification, nor provided by engines: it is
+  [`flow-ld-jq`](https://github.com/flow-ld/flow-ld-jq), a separate package.
+  Filters import it as `import "flow-ld/flow-ld-jq" as fl;` (with jqpm)
+  instead of `import "flow-ld" as fl;`.
+- The search path of filters no longer starts with a directory provided by
+  the engine.
 
 ## Changes from version 0.2
 

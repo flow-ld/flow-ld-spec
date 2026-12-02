@@ -5,12 +5,15 @@
 #   pattern   only run the cases whose name contains it
 #
 # Environment:
-#   FLOW_LD   the engine command to test (default: flow-ld, from PATH)
+#   FLOW_LD         the engine command to test (default: flow-ld, from PATH)
+#   FLOW_LD_CASES   directory holding the cases.json to run, with the files
+#                   it refers to (default: the directory of this script). Lets
+#                   other projects (e.g. libraries) reuse this runner.
 #
 # Each case runs `flow-ld --envelope [options] (--flow FLOW | FLOW_FILE)` in
-# a copy of this directory and checks the final envelope. In the envelope, the absolute
-# path of this directory is replaced by "<tests>". The directory out/ is
-# emptied before the cases run, for the files they write.
+# a copy of the cases directory and checks the final envelope. In the
+# envelope, the absolute path of that copy is replaced by "<tests>". The
+# directory out/ is emptied before the cases run, for the files they write.
 #
 # Case fields:
 #   name          unique name
@@ -40,7 +43,8 @@ while [ -L "$SELF" ]; do
         *) SELF=$(dirname "$SELF")/$LINK ;;
     esac
 done
-cd "$(dirname "$SELF")" || exit 1
+cd "${FLOW_LD_CASES:-$(dirname "$SELF")}" || exit 1
+[ -f cases.json ] || { echo "Error: no cases.json in $(pwd)" >&2; exit 1; }
 FLOW_LD=${FLOW_LD:-flow-ld}
 command -v "$FLOW_LD" >/dev/null 2>&1 || {
     echo "Error: engine not found: $FLOW_LD (set FLOW_LD to the engine command)" >&2

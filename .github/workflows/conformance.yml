@@ -1,6 +1,6 @@
 name: conformance
 
-# Runs the conformance suite against the main branch of flow-ld/shell, to
+# Runs the conformance suite against the main branch of flow-ld-shell, to
 # check that changes to the suite are consistent with a working engine.
 
 on:
@@ -17,14 +17,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Check out flow-ld/shell
+      - name: Check out flow-ld-shell
         uses: actions/checkout@v4
         with:
-          repository: flow-ld/shell
-          path: shell
+          repository: flow-ld/flow-ld-shell
+          path: flow-ld-shell
       - name: Show tool versions
         run: |
           jq --version
           ls -l /bin/sh
       - name: Run the conformance suite
-        run: FLOW_LD="$PWD/shell/bin/flow-ld" tests/run.sh
+        run: FLOW_LD="$PWD/flow-ld-shell/bin/flow-ld" tests/run.sh
