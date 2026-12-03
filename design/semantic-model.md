@@ -1,6 +1,9 @@
 # Design note: the semantic model of Flow-LD (JSON-LD, framing, hierarchical names)
 
-*Draft for discussion, 2026-12-02. Target: Flow-LD 0.6 ("flows as linked data" in the [roadmap](../ROADMAP.md)). Nothing here is normative yet.*
+*Draft for discussion. Started 2026-12-02; updated 2026-12-03. Target: Flow-LD 0.6 ("flows as linked data" in the [roadmap](../ROADMAP.md)). Nothing here is normative yet.*
+
+**Decided so far:**
+- Let bindings are **explicit `fl:Binding` nodes** (2026-12-03). §4 has the reasons.
 
 ## 1. The question
 
@@ -14,25 +17,7 @@ Two ways to get there were considered: plain JSON-LD 1.1 (a context plus a frame
 
 ## 2. Plain JSON-LD 1.1: what works (tested)
 
-A JSON-LD 1.1 context can give today's flow format an RDF reading without changing the format. It was tested with [pyld](https://github.com/digitalbazaar/pyld), a JSON-LD 1.1 processor: expansion to N-Quads, then back to JSON with a frame. The draft context:
-
-```json
-{"@context": {
-  "@version": 1.1,
-  "@vocab": "https://w3id.org/flow-ld/ns#",
-  "type": "@type",
-  "data": {"@type": "@json"},
-  "error": {"@type": "@json"},
-  "subflows": {"@container": "@list"},
-  "cases": {"@container": "@list"},
-  "assign": {"@container": "@index", "@index": "name"},
-  "filter_ref": {"@type": "@id"},
-  "flow_ref": {"@type": "@id"},
-  "location": {"@type": "@id"},
-  "format": {"@type": "@vocab"},
-  "input_format": {"@type": "@vocab"}
-}}
-```
+A JSON-LD 1.1 context gives most of today's flow format an RDF reading. It was tested with [pyld](https://github.com/digitalbazaar/pyld), a JSON-LD 1.1 processor (expansion to N-Quads, then back to JSON with a frame), with Turtle output by [rdflib](https://github.com/RDFLib/rdflib).
 
 | Flow-LD | JSON-LD 1.1 mechanism | RDF |
 |---|---|---|
@@ -41,10 +26,10 @@ A JSON-LD 1.1 context can give today's flow format an RDF reading without changi
 | `filter_ref`, `flow_ref`, `location` | `"@type": "@id"`: resolved against the document IRI. This is exactly the spec's rule that relative paths are relative to the flow document's directory | `fl:filter_ref <file:///proj/flows/filters/f.jq>` |
 | `data` (Constant), `error` (Error): any JSON value | `"@type": "@json"` (JSON literal) | `"{\"a\":[1,2]}"^^rdf:JSON` |
 | `subflows`, `cases`: order matters | `"@container": "@list"` | `rdf:List` |
-| `assign` of a Let: an object keyed by names | **property-based index map** (`"@container": "@index", "@index": "name"`, new in 1.1): the key becomes a property of the value | the bound flow gets `fl:name "x"` |
 | `format: "json"` | `"@type": "@vocab"` | `fl:format fl:json` |
+| `assign` of a Let: an object keyed by names | JSON-LD 1.1's **property-based index map** (`"@container": "@index", "@index": "name"`) would put the name on the bound flow itself (`[a fl:Constant ; fl:name "x"]`). **Not adopted**: see §4 for the binding nodes | — |
 
-Back from RDF, a frame (`{"@id": <document IRI>, "@embed": "@always"}`) compacted with the document as `base` gives back the original JSON, relative paths included. So **the format needs no change** to be read as JSON-LD; only the context, and an `@id` for the root.
+Back from RDF, a frame (`{"@id": <document IRI>, "@embed": "@always"}`) compacted with the document as `base` gives back the original JSON, relative paths included.
 
 **What plain JSON-LD does not give:**
 
@@ -59,7 +44,7 @@ Back from RDF, a frame (`{"@id": <document IRI>, "@embed": "@always"}`) compacte
 From the [Schema SALAD v1.2 specification](https://www.commonwl.org/v1.2/SchemaSalad.html) (read 2026-12-02; the v1.0 page for `refScope` and `$mixin`):
 
 - **Identifier resolution** (§3.2). A scheme-less identifier without `#` is relative to the parent's identifier: under a document `http://example.com/base`, `one` becomes `…/base#one`, and `two` nested under it `…/base#one/two`. `subscope` can insert an extra segment. *This is the implicit hierarchical naming.* Duplicate absolute identifiers in a document are an error.
-- **Identifier maps** (§3.7, `mapSubject`/`mapPredicate`). An object keyed by names stands for a list of objects, each with the key in a given field. JSON-LD 1.1's property-based index maps (above) now cover the same need, as for Flow-LD's `assign`.
+- **Identifier maps** (§3.7, `mapSubject`/`mapPredicate`). An object keyed by names stands for a list of objects, each with the key in a given field. For object values, the key goes on the object itself, the same effect as JSON-LD 1.1's property-based index maps.
 - **Link resolution with `refScope`.** A reference is resolved by searching successive parent scopes. This is close to how `Get.input_id` and future function references are resolved.
 - **Type DSL** (`string?`, `File[]`), **`secondaryFilesDSL`**: CWL-specific shorthand.
 - **Directives:** `$base`, `$namespaces`, `$schemas`, `$graph`, `$import` (load and preprocess another document), `$include` (insert text). `$mixin` was removed in v1.2.
@@ -68,32 +53,94 @@ From the [Schema SALAD v1.2 specification](https://www.commonwl.org/v1.2/SchemaS
 ## 4. Proposal: one model, two forms, a small naming step
 
 1. **Authoring form = today's Flow-LD JSON**, the normative syntax, validated with JSON Schema. It gains one optional field: **`id`, a local name** for any flow.
-2. **Linked-data form = authoring form + the standard context + explicit `@id`s.** It is produced by a small, fully specified, deterministic **naming step**, taking from SALAD only its identifier resolution:
-   - the root flow is the document (`@id: ""`);
-   - a flow with `id: "n"` gets `#n` under the document, `#p/n` under a flow named `#p` (the nearest named ancestor);
-   - the bindings of a **named** Let are named after their keys (`#p/x`). Those of an unnamed Let stay anonymous, so that two unnamed Lets binding the same name cannot collide;
-   - two components with the same IRI make the flow invalid (as in SALAD).
-3. **Canonical JSON from RDF = framing + the inverse step.** Frame from the document IRI, compact against the document base (relative paths come back), then drop the `@id`s that the naming step would derive and put back the local `id`s.
+2. **Linked-data form = authoring form + the standard context + a small, fully specified, deterministic step `to_linked`.** The step:
+   - **names components hierarchically** (SALAD's identifier resolution):
+     - the root flow is the document (`@id: ""`);
+     - a flow with `id: "n"` gets `#n` under the document, `#p/n` under its nearest named ancestor `#p`;
+     - two components with the same IRI make the flow invalid (as in SALAD);
+   - **turns each Let's `assign` map into `fl:Binding` nodes** (`fl:name`, `fl:value`), linked from the Let with `fl:binding`:
+     - the bindings of a **named** Let are named after their keys (`#p/x`), and a bound flow with its own `id` is named under its binding (`#p/x/n`);
+     - the bindings of an unnamed Let stay anonymous, so that two unnamed Lets binding the same name cannot collide.
+3. **Canonical JSON from RDF = framing + `from_linked`.** Frame from the document IRI and compact against the document base, which brings relative paths back. Then `from_linked` folds the bindings back into `assign` maps, drops the IRIs the step derived, and turns the others back into local `id`s.
 
-**Kept from SALAD:** hierarchical identifiers (and the duplicate rule); later, perhaps `refScope`-like resolution for `FunctionCall` references (0.5).
+**Why binding nodes.** With the property-indexed map of §2, the name of a binding is a property of the bound flow. That conflates two things: the flow, which computes a value, and the binding, which gives that value a name within one Let. It breaks as soon as a flow can be shared by IRI (modules and functions, 0.5): binding the same flow as `x` in one Let and `z` in another would give it two names. With binding nodes:
+- the name belongs to the binding;
+- the flow stays reusable;
+- a resolved `Get` (question 3) can point to the binding that provides the value.
+
+JSON-LD alone cannot create the intermediate node from the current `"assign": {"x": F}` shape. But the naming step rewrites the document anyway, so the JSON format does not change.
+
+**Why `id` is not aliased to `@id` in the context:** a JSON-LD processor would then resolve `"id": "load"` against the document base (`…/flows/load`), not hierarchically. Implicit naming is not JSON-LD semantics, which is why SALAD preprocesses. So the authoring form keeps `id` as a local name, and `to_linked` writes `@id`.
+
+**Kept from SALAD:** hierarchical identifiers (and the duplicate rule); later, perhaps `refScope`-like resolution for `Get.input_id` and `FunctionCall` references (0.5).
 **Not taken:** the type DSL and the schema language (types are JSON Schema, and SHACL for RDF); `$import`/`$include` (Flow-LD composes with `Exec` and, later, modules); the dependency on SALAD's Python tooling.
-
-**Why not alias `id` to `@id` in the context:** a JSON-LD processor would then resolve `"id": "load"` against the document base (`…/flows/load`), not hierarchically. Implicit naming is not JSON-LD semantics, which is why SALAD preprocesses. So the authoring form keeps `id` as a local name, and the naming step writes `@id`.
 
 **Where it lives:**
 
 | Piece | Repository | Published at |
 |---|---|---|
-| Vocabulary (operators as classes, fields as properties) | `flow-ld-spec` | `https://w3id.org/flow-ld/ns#` |
+| Vocabulary (operators and `Binding` as classes, fields as properties) | `flow-ld-spec` | `https://w3id.org/flow-ld/ns#` |
 | Context, per version | `flow-ld-spec` | `https://w3id.org/flow-ld/context/0.6` |
 | Frame, per version | `flow-ld-spec` | `https://w3id.org/flow-ld/frame/0.6` |
 | JSON Schema, per version | `flow-ld-spec` | `https://w3id.org/flow-ld/schema/0.6/flow.json` |
-| Naming step and its inverse (`to_linked`, `from_linked`) | `flow-ld-jq` (in jq, so that JSON-level tools need no RDF library) | — |
+| `to_linked` and `from_linked` | `flow-ld-jq` (in jq, so that JSON-level tools need no RDF library) | — |
 | Conformance cases: flow → expected N-Quads (compared after RDF canonicalization) and → canonical JSON | `flow-ld-spec` `tests/` | — |
 
-The prototype of the naming step, in jq (tested on the examples in §5):
+### Prototype (tested)
+
+The context for the linked-data form:
+
+```json
+{
+  "@context": {
+    "@version": 1.1,
+    "@vocab": "https://w3id.org/flow-ld/ns#",
+    "type": "@type",
+    "data": {
+      "@type": "@json"
+    },
+    "error": {
+      "@type": "@json"
+    },
+    "subflows": {
+      "@container": "@list"
+    },
+    "cases": {
+      "@container": "@list"
+    },
+    "binding": {
+      "@container": "@set"
+    },
+    "filter_ref": {
+      "@type": "@id"
+    },
+    "flow_ref": {
+      "@type": "@id"
+    },
+    "location": {
+      "@type": "@id"
+    },
+    "format": {
+      "@type": "@vocab"
+    },
+    "input_format": {
+      "@type": "@vocab"
+    }
+  }
+}
+```
+
+`to_linked`:
 
 ```jq
+# to_linked: authoring form -> linked-data form (prototype)
+# - hierarchical names, after Schema SALAD's identifier resolution: a flow's
+#   "id" is a local name, resolved against its nearest named ancestor
+#   ("#n" under the document, "#p/n" deeper); the root flow is the document;
+# - each Let's "assign" map becomes a list of Binding nodes {name, value};
+#   the bindings of a named Let are named "#let/name", those of an unnamed
+#   Let stay anonymous;
+# - local "id"s become JSON-LD "@id"s.
 def name($parent; $is_root):
   if type == "object" then
     (if $is_root then ""
@@ -102,35 +149,94 @@ def name($parent; $is_root):
     | ($own // $parent) as $p
     | (if $own != null then .id = $own else . end)
     | (if .type == "Let" and (.assign | type) == "object" then
-         .assign |= with_entries(.key as $k | .value |=
-            ((if $own != null then .id //= $k else . end) | name($p; false)))
+         .binding = [.assign | to_entries[]
+                     | {type: "Binding", name: .key, value: .value}
+                       + (if $own != null then {id: .key} else {} end)]
+         | del(.assign)
        else . end)
-    | with_entries(if .key == "assign" or .key == "id" then . else .value |= name($p; false) end)
+    | with_entries(if .key == "id" then . else .value |= name($p; false) end)
   elif type == "array" then map(name($parent; false))
   else . end;
-name(""; true)   # the prototype writes the result to "id"; the real step writes "@id"
+name(""; true)
+| walk(if type == "object" and has("id") then (.["@id"] = .id | del(.id)) else . end)
 ```
+
+`from_linked`, applied to the framed JSON:
+
+```jq
+# from_linked: framed linked-data form -> authoring form (prototype)
+# Folds Binding nodes back into "assign" maps, drops the document's own id
+# and the derived binding ids, and turns flow IRIs back into local names.
+def local($parent):
+  if type == "object" then
+    (.["@id"] // null) as $id
+    | (if $id == null or $id == "" or ($id | test("^[^#]*$")) then $parent else $id end) as $p
+    | (if $id == null then .
+       elif ($id | test("^[^#]*$")) then del(.["@id"])                  # the document itself
+       else del(.["@id"]) | .id = ($id | ltrimstr(if $parent == "" then "#" else $parent + "/" end)) end)
+    | (if .type == "Let" and has("binding") then
+         .assign = ([.binding[] | (.["@id"] // $p) as $bp | {key: .name, value: (.value | local($bp))}] | from_entries)
+         | del(.binding)
+       else . end)
+    | with_entries(if .key == "id" or .key == "@id" or .key == "assign" then . else .value |= local($p) end)
+  elif type == "array" then map(local($parent))
+  else . end;
+local("")
+```
+
+Tested round trip, for four flows: `to_linked`, then the context, then N-Quads (pyld), then framing, then `from_linked`. The result equals the original in all four. The flows:
+- a root Let with two bindings;
+- a Cascade with an unnamed and a named Let;
+- two unnamed sibling Lets binding the same name;
+- a named Let whose binding holds a flow with its own `id`, and another binding holding an unnamed Let.
 
 ## 5. Example
 
 ```json
 {"type": "Cascade", "subflows": [
-  {"type": "Let", "assign": {"x": {"type": "Constant", "data": 1}}, "subflow": {"type": "Get", "input_id": "x"}},
-  {"type": "Let", "assign": {"x": {"type": "Constant", "data": 2}}, "subflow": {"type": "Get", "input_id": "x"}},
-  {"id": "load", "type": "Let", "assign": {"y": {"type": "Fetch", "location": "../data/d.json"}},
-   "subflow": {"id": "use", "type": "Jq", "filter_ref": "filters/f.jq"}}]}
+  {"id": "load", "type": "Let",
+   "assign": {
+     "y": {"id": "f", "type": "Fetch", "location": "data.json"},
+     "z": {"type": "Let", "assign": {"w": {"type": "Constant", "data": 3}},
+           "subflow": {"type": "Get", "input_id": "w"}}},
+   "subflow": {"type": "Get", "input_id": "y"}}]}
 ```
 
-In `file:///proj/flows/main.json`, the named components are:
+In `file:///proj/flows/main.json`, generated with pyld and rdflib (IRIs shortened to `<#…>`):
 
-| Component | IRI |
-|---|---|
-| the root Cascade | `file:///proj/flows/main.json` |
-| the third subflow | `…/main.json#load` |
-| its binding `y` | `…/main.json#load/y` |
-| its subflow | `…/main.json#load/use` |
+```turtle
+@base <file:///proj/flows/main.json> .
+@prefix fl: <https://w3id.org/flow-ld/ns#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 
-The two unnamed Lets and their `x` bindings stay blank nodes, so they don't collide. `location` and `filter_ref` become `file:///proj/data/d.json` and `file:///proj/flows/filters/f.jq`. Framing back gives `../data/d.json` and `filters/f.jq`.
+<> a fl:Cascade ;
+    fl:subflows ( <#load> ) .
+
+<#load> a fl:Let ;
+    fl:binding <#load/y>, <#load/z> ;
+    fl:subflow [ a fl:Get ; fl:input_id "y" ] .
+
+<#load/y> a fl:Binding ;
+    fl:name "y" ;
+    fl:value <#load/y/f> .
+
+<#load/y/f> a fl:Fetch ;
+    fl:location <file:///proj/flows/data.json> .
+
+<#load/z> a fl:Binding ;
+    fl:name "z" ;
+    fl:value [ a fl:Let ;
+            fl:binding [ a fl:Binding ;
+                    fl:name "w" ;
+                    fl:value [ a fl:Constant ; fl:data "3"^^rdf:JSON ] ] ;
+            fl:subflow [ a fl:Get ; fl:input_id "w" ] ] .
+```
+
+Points to note:
+- `load` is named, so its bindings are named too: `#load/y`, `#load/z`.
+- The flow bound to `y` has its own `id`, so it is named under its binding: `#load/y/f`.
+- The Let bound to `z` has no `id`, so it and its binding `w` stay anonymous.
+- `location` is resolved against the document.
 
 ## 6. Consequence for the w3id registration
 
@@ -139,8 +245,8 @@ The pending `w3id.org/flow-ld/` pull request covers the landing page and the spe
 ## 7. Open questions
 
 1. **Which components get names:** only those with an explicit `id` (plus the bindings of named Lets), as proposed? Or also positional names for every component? Positional names are complete, but change whenever a flow is edited.
-2. **The local-name field:** `id` (as in CWL) or `name`?
-3. **`Get.input_id`:** keep it a plain scope name, or also resolve it (SALAD's `refScope`) to the IRI of the binding it reads, when that binding is named?
+2. **The local-name field:** `id` (as in CWL) or `name`? Note that `fl:name` is already used for binding names.
+3. **`Get.input_id`:** keep it a plain scope name, or also resolve it (SALAD's `refScope`) to the IRI of the **binding** it reads (`fl:input <#load/y>`), when that binding is named?
 4. **Format values** (`auto`, `json`, `text`): vocabulary terms (`fl:json`), as in the draft context, or plain strings?
-5. **Which RDF list representation** for `subflows`: `rdf:List`, as JSON-LD gives, or an indexed representation that is easier to query in SPARQL?
+5. **Which RDF list representation** for `subflows`: `rdf:List`, as JSON-LD gives, or an indexed representation that is easier to query in SPARQL? (Bindings are unordered, as in the spec, so they are a plain set.)
 6. **Versioned contexts:** one context per spec minor version (`context/0.6`), in line with D11 (no compatibility guarantees before 1.0)?
