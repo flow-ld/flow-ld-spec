@@ -5,6 +5,8 @@
 **Decided so far:**
 - Let bindings are **explicit `fl:Binding` nodes** (2026-12-03). §4 has the reasons.
 - **`id` is the component identifier**, the local name from which the naming step derives a component's IRI. **`name` is used only for bindings**: the name a Let binds, and the name a Get reads. So **Get's `input_id` becomes `name`** (a change to the language, see §4.1). In RDF the two uses of `name` map to different properties: `fl:name` on a Binding, `fl:input_name` on a Get (2026-12-03).
+- **Format values are vocabulary items**: `fl:auto`, `fl:json`, `fl:text`, instances of a class `fl:Format` in the vocabulary (2026-12-03).
+- **No version history during the prototype phase**: one current context, frame and JSON Schema, each at an unversioned address, replaced when the language changes. A context per minor version (`context/X.Y`) comes later, once the language stabilizes (2026-12-03).
 
 ## 1. The question
 
@@ -28,7 +30,7 @@ A JSON-LD 1.1 context gives most of today's flow format an RDF reading. It was t
 | `filter_ref`, `flow_ref`, `location` | `"@type": "@id"`: resolved against the document IRI. This is exactly the spec's rule that relative paths are relative to the flow document's directory | `fl:filter_ref <file:///proj/flows/filters/f.jq>` |
 | `data` (Constant), `error` (Error): any JSON value | `"@type": "@json"` (JSON literal) | `"{\"a\":[1,2]}"^^rdf:JSON` |
 | `subflows`, `cases`: order matters | `"@container": "@list"` | `rdf:List` |
-| `format: "json"` | `"@type": "@vocab"` | `fl:format fl:json` |
+| `format: "json"`, `input_format` | `"@type": "@vocab"`: the values are vocabulary items | `fl:format fl:json` |
 | `assign` of a Let: an object keyed by names | JSON-LD 1.1's **property-based index map** (`"@container": "@index", "@index": "name"`) would put the name on the bound flow itself (`[a fl:Constant ; fl:name "x"]`). **Not adopted**: see §4 for the binding nodes | — |
 
 Back from RDF, a frame (`{"@id": <document IRI>, "@embed": "@always"}`) compacted with the document as `base` gives back the original JSON, relative paths included.
@@ -91,11 +93,13 @@ Both are breaking, as D11 allows in 0.x.
 
 | Piece | Repository | Published at |
 |---|---|---|
-| Vocabulary (operators and `Binding` as classes, fields as properties) | `flow-ld-spec` | `https://w3id.org/flow-ld/ns#` |
-| Context, per version | `flow-ld-spec` | `https://w3id.org/flow-ld/context/0.6` |
-| Frame, per version | `flow-ld-spec` | `https://w3id.org/flow-ld/frame/0.6` |
-| JSON Schema, per version | `flow-ld-spec` | `https://w3id.org/flow-ld/schema/0.6/flow.json` |
+| Vocabulary (operators, `Binding` and `Format` as classes, fields as properties, the format values) | `flow-ld-spec` | `https://w3id.org/flow-ld/ns#` |
+| Context (current only, no history for now) | `flow-ld-spec` | `https://w3id.org/flow-ld/context` |
+| Frame (current only) | `flow-ld-spec` | `https://w3id.org/flow-ld/frame` |
+| JSON Schema (current only) | `flow-ld-spec` | `https://w3id.org/flow-ld/schema/flow.json` |
 | `to_linked` and `from_linked` | `flow-ld-jq` (in jq, so that JSON-level tools need no RDF library) | — |
+
+During the prototype phase these addresses always serve the latest version, so a document that refers to the context can change meaning when the language changes. That is the trade-off D11 accepts. Later, one context per minor version (`context/X.Y`, likewise for the frame and schema) will give each version a stable meaning, while the unversioned addresses keep pointing to the latest.
 | Conformance cases: flow → expected N-Quads (compared after RDF canonicalization) and → canonical JSON | `flow-ld-spec` `tests/` | — |
 
 ### Prototype (tested)
@@ -259,12 +263,10 @@ Points to note:
 
 ## 6. Consequence for the w3id registration
 
-The pending `w3id.org/flow-ld/` pull request covers the landing page and the specification. The vocabulary, context, frame and schema paths above can be added with a **second** pull request when 0.6 publishes those files. w3id reviewers check that targets resolve, and the layout in §4 does not conflict with the redirects already prepared. **The first pull request does not need to wait for this design.** But the layout should be agreed now, so that `/flow-ld/ns`, `/flow-ld/context/X.Y`, `/flow-ld/frame/X.Y` and `/flow-ld/schema/X.Y/` stay free for it.
+The pending `w3id.org/flow-ld/` pull request covers the landing page and the specification. The vocabulary, context, frame and schema paths above can be added with a **second** pull request when 0.6 publishes those files. w3id reviewers check that targets resolve, and the layout in §4 does not conflict with the redirects already prepared. **The first pull request does not need to wait for this design.** But the layout should be agreed now, so that `/flow-ld/ns`, `/flow-ld/context`, `/flow-ld/frame` and `/flow-ld/schema/` stay free for it (and, later, their versioned forms `/flow-ld/context/X.Y` and so on).
 
 ## 7. Open questions
 
 1. **Which components get names:** only those with an explicit `id` (plus the bindings of named Lets), as proposed? Or also positional names for every component? Positional names are complete, but change whenever a flow is edited.
 2. **Resolving a Get's `name`:** keep it only a plain scope name (`fl:input_name`), or also resolve it (SALAD's `refScope`) to the IRI of the **binding** it reads (`fl:input <#load/y>`), when that binding is named?
-3. **Format values** (`auto`, `json`, `text`): vocabulary terms (`fl:json`), as in the draft context, or plain strings?
-4. **Which RDF list representation** for `subflows`: `rdf:List`, as JSON-LD gives, or an indexed representation that is easier to query in SPARQL? (Bindings are unordered, as in the spec, so they are a plain set.)
-5. **Versioned contexts:** one context per spec minor version (`context/0.6`), in line with D11 (no compatibility guarantees before 1.0)?
+3. **Which RDF list representation** for `subflows`: `rdf:List`, as JSON-LD gives, or an indexed representation that is easier to query in SPARQL? (Bindings are unordered, as in the spec, so they are a plain set.)
